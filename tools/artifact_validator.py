@@ -23,7 +23,7 @@ HOLIDAYS_2026 = {dt.date(*x) for x in [(2026,1,26),(2026,3,3),(2026,3,26),(2026,
 fails, warns = [], []
 
 def check(ok, name, detail=""):
-    (print("PASS " if ok else "FAIL ") + name + (f" -- {detail}" if detail else ""))
+    print(("PASS " if ok else "FAIL ") + name + (f" -- {detail}" if detail else ""))
     if not ok: fails.append(name)
 
 def warn(name, detail=""):
@@ -63,6 +63,8 @@ def main(folder, start, end):
     unexplained = [r["trade_date"] for r in skipped if r.get("reason") == "not_published"
                    and dt.date.fromisoformat(r["trade_date"]) not in HOLIDAYS_2026]
     if unexplained: warn("not_published weekdays need holiday verification", str(unexplained))
+    other_skips = [r for r in skipped if r.get("reason") != "not_published"]
+    if other_skips: warn("other skipped dates", str(Counter(r.get("reason") for r in other_skips)))
     malformed = [i for i,r in enumerate(raw_rows,1) if len(r) != len(header)]
     check(not malformed, "no malformed option rows", f"{len(malformed)} malformed")
     rows = [dict(zip(header,r)) for r in raw_rows if len(r) == len(header)]

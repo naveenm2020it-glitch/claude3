@@ -1,4 +1,5 @@
 One-time controlled Stage 2 backfill trigger.
 Range: 2026-01-01 through 2026-02-28.
 Maximum accepted sessions: 25.
+Re-run after artifact-validator correction.
 This file is watched by the NSE Backfill workflow push trigger.
