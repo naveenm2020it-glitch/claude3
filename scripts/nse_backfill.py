@@ -35,27 +35,24 @@ import nse_probe as probe
 PAUSE = float(os.environ.get("BACKFILL_PAUSE", "2"))
 BACKOFF = float(os.environ.get("BACKFILL_BACKOFF", "10"))
 MAX_NETWORK_FAILS = 8
-EXPIRY_WINDOW_DAYS = 60
-STRIKE_BAND = 0.06
 PARTICIPANT_TYPES = ["Client", "DII", "FII", "Pro"]
 PARTICIPANT_FIELDS = ["Option Index Call Long", "Option Index Put Long",
                       "Option Index Call Short", "Option Index Put Short"]
-# Units, verified against the 27 Nov 2026 file:
-#   OpnIntrst / ChngInOpnIntrst are in underlying units (1,711 of 1,774 non-zero OI values are
-#   multiples of the lot size of 65). Rows that are not multiples are flagged (oi_flag = 1).
-#   TtlTradgVol is in contracts (= lots): volume is never below one lot per trade, and only
-#   13 of 1,478 traded rows are multiples of 65, so it must NOT be divided by the lot size.
-#   TtlTrfVal (turnover) is excluded: its units could not be verified from this file.
+# Preserve NSE source units. Lot-equivalent values are diagnostic candidates only.
 OPTION_FIELDS = ["trade_date", "expiry", "strike", "opt_type", "open", "high", "low", "close",
-                 "settle", "prev_close", "underlying", "oi_units", "oi_lots", "oi_flag",
-                 "chg_oi_units", "chg_oi_lots", "volume_lots", "trades", "lot_size"]
-PARTICIPANT_KEYS = [f"{t.lower()}_{f.lower().replace(' ', '_')}"
-                    for t in PARTICIPANT_TYPES for f in PARTICIPANT_FIELDS]
+                 "settle", "prev_close", "underlying", "oi_raw", "oi_lot_equivalent_candidate",
+                 "oi_non_lot_multiple_flag", "change_oi_raw", "change_oi_lot_equivalent_candidate",
+                 "volume_raw", "trades", "lot_size"]
+PARTICIPANT_FIELD_KEYS = [f.lower().replace(" ", "_") for f in PARTICIPANT_FIELDS]
+PARTICIPANT_KEYS = [f"{t.lower()}_{field}" for t in PARTICIPANT_TYPES for field in PARTICIPANT_FIELD_KEYS]
+PARTICIPANT_TOTAL_KEYS = [f"total_{field}" for field in PARTICIPANT_FIELD_KEYS]
+PARTICIPANT_DIFF_KEYS = [f"{field}_sum_minus_total" for field in PARTICIPANT_FIELD_KEYS]
+PARTICIPANT_SOURCE_KEYS = PARTICIPANT_KEYS + PARTICIPANT_TOTAL_KEYS
 DAILY_FIELDS = (["trade_date", "idx_open", "idx_high", "idx_low", "idx_close", "vix_close",
-                 "fovolt_daily", "fovolt_annual"] + PARTICIPANT_KEYS)
+                 "fovolt_daily", "fovolt_annual"] + PARTICIPANT_SOURCE_KEYS + PARTICIPANT_DIFF_KEYS)
 REQUIRED_BHAV = ["TRADDT", "TCKRSYMB", "FININSTRMTP", "OPTNTP", "STRKPRIC", "OPNPRIC", "HGHPRIC",
                  "LWPRIC", "CLSPRIC", "PRVSCLSGPRIC", "STTLMPRIC", "UNDRLYGPRIC", "OPNINTRST",
-                 "CHNGINOPNINTRST", "TTLTRADGVOL", "TTLTRFVAL", "TTLNBOFTXSEXCTD", "NEWBRDLOTQTY"]
+                 "CHNGINOPNINTRST", "TTLTRADGVOL", "TTLNBOFTXSEXCTD", "NEWBRDLOTQTY"]
 
 
 def _iso(text):
@@ -63,160 +60,161 @@ def _iso(text):
 
 
 def _num(text):
-    """Blank or unparseable numbers become None (never silently zero)."""
+    """Blank or invalid numeric fields remain missing; never silently become zero."""
     try:
-        return float(text.strip().replace(",", ""))
+        value = float(text.strip().replace(",", ""))
+        return value if math.isfinite(value) else None
     except (ValueError, AttributeError):
         return None
 
-
 def parse_index(text, day):
     rows = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
+    if not rows:
+        raise ValueError("index snapshot is empty")
     hm = {h.strip().upper(): i for i, h in enumerate(rows[0])}
+    required = ["INDEX NAME", "INDEX DATE", "OPEN INDEX VALUE", "HIGH INDEX VALUE",
+                "LOW INDEX VALUE", "CLOSING INDEX VALUE"]
+    if any(k not in hm for k in required):
+        raise ValueError("required index snapshot columns missing")
 
     def pick(name):
         return next((r for r in rows[1:] if len(r) > hm["INDEX NAME"]
                      and r[hm["INDEX NAME"]].strip().upper() == name), None)
 
-    nifty = pick("NIFTY 50")
-    if nifty is None:
-        raise ValueError("Nifty 50 row missing from index snapshot")
+    nifty, vix = pick("NIFTY 50"), pick("INDIA VIX")
+    if nifty is None or vix is None:
+        raise ValueError("NIFTY 50 or India VIX row missing")
     file_date = dt.datetime.strptime(nifty[hm["INDEX DATE"]].strip(), "%d-%m-%Y").date()
     if file_date != day:
         raise ValueError(f"index file is for {file_date}, not {day}")
-    vix = pick("INDIA VIX")
-    return {
+    values = {
         "idx_open": _num(nifty[hm["OPEN INDEX VALUE"]]),
         "idx_high": _num(nifty[hm["HIGH INDEX VALUE"]]),
         "idx_low": _num(nifty[hm["LOW INDEX VALUE"]]),
         "idx_close": _num(nifty[hm["CLOSING INDEX VALUE"]]),
-        "vix_close": _num(vix[hm["CLOSING INDEX VALUE"]]) if vix else None,
+        "vix_close": _num(vix[hm["CLOSING INDEX VALUE"]]),
     }
-
+    if any(v is None for v in values.values()):
+        raise ValueError("required NIFTY OHLC or India VIX value missing")
+    return values
 
 def parse_participant(text):
     rows = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
-    hdr = next(i for i, r in enumerate(rows) if any("CLIENT TYPE" in c.upper() for c in r))
+    hdr = next((i for i, r in enumerate(rows) if any("CLIENT TYPE" in c.upper() for c in r)), None)
+    if hdr is None:
+        raise ValueError("participant OI header row missing")
     hm = {h.strip().upper(): i for i, h in enumerate(rows[hdr])}
-    out = {}
+    missing = [f for f in PARTICIPANT_FIELDS if f.upper() not in hm]
+    if missing:
+        raise ValueError(f"participant OI columns missing: {missing}")
+    out, required = {}, PARTICIPANT_TYPES + ["TOTAL"]
     for r in rows[hdr + 1:]:
-        if not r or r[0].strip() not in PARTICIPANT_TYPES:
+        if not r or r[0].strip() not in required:
             continue
-        t = r[0].strip()
-        for field in PARTICIPANT_FIELDS:
-            key = f"{t.lower()}_{field.lower().replace(' ', '_')}"
-            out[key] = _num(r[hm[field.upper()]])
+        typ = r[0].strip()
+        prefix = "total" if typ == "TOTAL" else typ.lower()
+        for field, key in zip(PARTICIPANT_FIELDS, PARTICIPANT_FIELD_KEYS):
+            value = _num(r[hm[field.upper()]])
+            if value is None or value < 0:
+                raise ValueError(f"participant OI value missing/invalid: {typ} {field}")
+            out[f"{prefix}_{key}"] = value
+    missing_types = [t for t in required if not all(
+        f"{('total' if t == 'TOTAL' else t.lower())}_{k}" in out for k in PARTICIPANT_FIELD_KEYS)]
+    if missing_types:
+        raise ValueError(f"participant OI categories/TOTAL missing: {missing_types}")
+    for key in PARTICIPANT_FIELD_KEYS:
+        out[f"{key}_sum_minus_total"] = sum(out[f"{t.lower()}_{key}"] for t in PARTICIPANT_TYPES) - out[f"total_{key}"]
     return out
 
-
 def parse_fovolt(text):
-    """Same prefix matching as the corrected Kotlin parser (NseFovoltParserFix)."""
     rows = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
+    if not rows:
+        raise ValueError("FOVOLT report is empty")
     head = [h.strip().upper() for h in rows[0]]
-
     def col(prefix):
         return next((i for i, h in enumerate(head) if h.startswith(prefix)), None)
-
-    sym = col("SYMBOL")
-    daily = col("CURRENT DAY UNDERLYING DAILY VOLATILITY")
-    ann = col("UNDERLYING ANNUALISED VOLATILITY")
+    sym, daily, ann = col("SYMBOL"), col("CURRENT DAY UNDERLYING DAILY VOLATILITY"), col("UNDERLYING ANNUALISED VOLATILITY")
     for r in rows[1:]:
-        if sym is not None and daily is not None and len(r) > max(sym, daily) and r[sym].strip() == "NIFTY":
-            d = _num(r[daily])
-            a = _num(r[ann]) if ann is not None and ann < len(r) else None
-            if d is None or d <= 0:
-                raise ValueError("NIFTY daily volatility missing or not positive")
-            return d, (a if a is not None else d * math.sqrt(365))
+        if sym is not None and daily is not None and ann is not None and len(r) > max(sym, daily, ann) and r[sym].strip() == "NIFTY":
+            d, a = _num(r[daily]), _num(r[ann])
+            if d is None or d <= 0 or a is None or a <= 0:
+                raise ValueError("NIFTY daily/annualised volatility missing or invalid")
+            return d, a
     raise ValueError("NIFTY volatility row missing")
 
-
 def parse_bhavcopy(zip_bytes, day, spot):
-    """Returns (option_rows, raw_counts). Raises ValueError on any unexpected layout."""
+    """Return every valid NIFTY CE/PE row; fail closed on incomplete source values."""
     zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
     name = next((n for n in zf.namelist() if n.lower().endswith(".csv")), None)
     if name is None:
         raise ValueError("bhavcopy zip has no CSV")
     rows = list(csv.reader(io.StringIO(zf.read(name).decode("utf-8-sig"))))
+    if not rows:
+        raise ValueError("bhavcopy CSV is empty")
     head = [h.strip().upper() for h in rows[0]]
     hm = {h: i for i, h in enumerate(head)}
     missing = [c for c in REQUIRED_BHAV if c not in hm]
     expiry_key = "FININSTRMACTLXPRYDT" if "FININSTRMACTLXPRYDT" in hm else "XPRYDT"
     if missing or expiry_key not in hm:
         raise ValueError(f"bhavcopy columns missing: {missing or [expiry_key]}")
-
-    raw = {"CE": 0, "PE": 0, "underlying_values": set()}
-    options = []
+    raw, options = {"CE": 0, "PE": 0, "underlying_values": set()}, []
     for r in rows[1:]:
         if len(r) < len(head):
-            continue
-
+            raise ValueError("bhavcopy contains a truncated CSV row")
         def get(k):
             return r[hm[k]].strip()
-
         if get("TCKRSYMB") != "NIFTY" or get("FININSTRMTP") not in ("IDO", "OPTIDX"):
             continue
         typ = get("OPTNTP")
         if typ not in ("CE", "PE") or _iso(get("TRADDT")) != day:
             continue
         raw[typ] += 1
-        und = _num(get("UNDRLYGPRIC"))
+        und, lot_value = _num(get("UNDRLYGPRIC")), _num(get("NEWBRDLOTQTY"))
         raw["underlying_values"].add(round(und, 2) if und is not None else None)
-        lot = int(_num(get("NEWBRDLOTQTY")) or 0)
-        if lot <= 0:
-            raise ValueError("lot size missing in bhavcopy")
-        expiry = _iso(get(expiry_key))
-        strike = _num(get("STRKPRIC"))
-        days_left = (expiry - day).days
-        if strike is None or not (0 <= days_left <= EXPIRY_WINDOW_DAYS):
-            continue
-        if abs(strike / spot - 1) > STRIKE_BAND:
-            continue
-        oi = int(_num(get("OPNINTRST")) or 0)
-        chg = int(_num(get("CHNGINOPNINTRST")) or 0)
-        vol = _num(get("TTLTRADGVOL")) or 0.0  # contracts (= lots), not units
-        options.append({
-            "trade_date": day.isoformat(), "expiry": expiry.isoformat(), "strike": strike,
-            "opt_type": typ, "open": _num(get("OPNPRIC")), "high": _num(get("HGHPRIC")),
-            "low": _num(get("LWPRIC")), "close": _num(get("CLSPRIC")),
-            "settle": _num(get("STTLMPRIC")), "prev_close": _num(get("PRVSCLSGPRIC")),
-            "underlying": und, "oi_units": oi, "oi_lots": oi / lot,
-            "oi_flag": int(oi % lot != 0), "chg_oi_units": chg, "chg_oi_lots": chg / lot,
-            "volume_lots": vol, "trades": int(_num(get("TTLNBOFTXSEXCTD")) or 0), "lot_size": lot,
-        })
+        if lot_value is None or lot_value <= 0 or not lot_value.is_integer():
+            raise ValueError("lot size missing or invalid")
+        lot, expiry, strike = int(lot_value), _iso(get(expiry_key)), _num(get("STRKPRIC"))
+        if strike is None or strike <= 0:
+            raise ValueError("option strike missing or invalid")
+        oi_value, chg_value = _num(get("OPNINTRST")), _num(get("CHNGINOPNINTRST"))
+        vol, trades_value = _num(get("TTLTRADGVOL")), _num(get("TTLNBOFTXSEXCTD"))
+        if any(v is None for v in (oi_value, chg_value, vol, trades_value)):
+            raise ValueError(f"required OI/volume/trades missing: {typ} {expiry} {strike}")
+        if any(v < 0 for v in (oi_value, vol, trades_value)):
+            raise ValueError(f"negative OI/volume/trades: {typ} {expiry} {strike}")
+        oi, chg, trades = int(oi_value), int(chg_value), int(trades_value)
+        if oi_value != oi or chg_value != chg or trades_value != trades:
+            raise ValueError(f"non-integer OI/change/trades: {typ} {expiry} {strike}")
+        prices = {"open": _num(get("OPNPRIC")), "high": _num(get("HGHPRIC")),
+                  "low": _num(get("LWPRIC")), "close": _num(get("CLSPRIC")),
+                  "settle": _num(get("STTLMPRIC")), "prev_close": _num(get("PRVSCLSGPRIC"))}
+        if und is None or any(v is None for v in prices.values()):
+            raise ValueError(f"required price/underlying missing: {typ} {expiry} {strike}")
+        options.append({"trade_date": day.isoformat(), "expiry": expiry.isoformat(), "strike": strike,
+            "opt_type": typ, **prices, "underlying": und, "oi_raw": oi,
+            "oi_lot_equivalent_candidate": oi / lot, "oi_non_lot_multiple_flag": int(oi % lot != 0),
+            "change_oi_raw": chg, "change_oi_lot_equivalent_candidate": chg / lot,
+            "volume_raw": vol, "trades": trades, "lot_size": lot})
     return options, raw
 
-
 def process_session(day, bhav_zip, index_text, participant_text=None, volt_text=None):
-    """Pure function: turns one session's downloaded files into table rows.
-    Returns (option_rows, daily_row, notes). Raises ValueError if the session fails a check."""
-    notes = []
+    """Accept only complete sessions; partial/degraded input is not permitted."""
     idx = parse_index(index_text, day)
     spot = idx["idx_close"]
-    if spot is None or spot <= 0:
-        raise ValueError("index close missing")
     options, raw = parse_bhavcopy(bhav_zip, day, spot)
-    if raw["CE"] + raw["PE"] == 0:
+    if raw["CE"] + raw["PE"] == 0 or not options:
         raise ValueError("no NIFTY option rows for this date")
-    if any(u is None or abs(u - round(spot, 2)) > 0.01 for u in raw["underlying_values"]):
+    if any(v is None or abs(v - round(spot, 2)) > 0.01 for v in raw["underlying_values"]):
         raise ValueError(f"bhavcopy underlying differs from index close {spot}")
-    if not options:
-        raise ValueError("no NIFTY options inside the expiry and strike window")
+    if not participant_text:
+        raise ValueError("participant OI missing; partial session is not permitted")
+    if not volt_text:
+        raise ValueError("FOVOLT missing; partial session is not permitted")
     daily = {"trade_date": day.isoformat(), **idx}
-    if participant_text:
-        try:
-            daily.update(parse_participant(participant_text))
-        except Exception as err:  # keep the session, record the gap
-            notes.append(f"participant OI unreadable: {err}")
-    else:
-        notes.append("participant OI missing")
-    if volt_text:
-        try:
-            daily["fovolt_daily"], daily["fovolt_annual"] = parse_fovolt(volt_text)
-        except Exception as err:
-            notes.append(f"FOVOLT unreadable: {err}")
-    else:
-        notes.append("FOVOLT missing")
-    return options, daily, {"raw_CE": raw["CE"], "raw_PE": raw["PE"], "notes": notes}
+    daily.update(parse_participant(participant_text))
+    daily["fovolt_daily"], daily["fovolt_annual"] = parse_fovolt(volt_text)
+    return options, daily, {"raw_CE": raw["CE"], "raw_PE": raw["PE"], "notes": []}
+
 
 
 # ---------- network layer (uses the probe's fetch, URLs and validation) ----------
@@ -245,10 +243,12 @@ def fetch_bhavcopy(day):
     if body is not None:
         return body, "ok", "UDiFF"
     if outcome == "not_published":
-        legacy_body, legacy_outcome, _ = _fetch_first(urls[2:])
+        legacy_body, legacy_outcome, legacy_statuses = _fetch_first(urls[2:])
         if legacy_body is not None:
             return None, "legacy_layout", "legacy bhavcopy exists; not processed (unverified units)"
-        return None, "not_published", "no bhavcopy published (holiday, weekend, or not yet out)"
+        if legacy_outcome == "not_published":
+            return None, "not_published", "no bhavcopy published (holiday, weekend, or not yet out)"
+        return None, "network", f"legacy fallback failed; statuses={legacy_statuses}"
     return None, "network", f"statuses={statuses}"
 
 
@@ -318,6 +318,9 @@ def run(start, end, out_dir, max_sessions):
         day += dt.timedelta(days=1)
 
     write_outputs(out_dir, daily_rows, option_rows, skipped)
+    if not daily_rows:
+        raise SystemExit("No session was accepted. Check skipped.csv: "
+                         "a run with zero accepted sessions is not a valid backfill.")
 
 
 def write_outputs(out_dir, daily_rows, option_rows, skipped):
@@ -339,6 +342,9 @@ def write_outputs(out_dir, daily_rows, option_rows, skipped):
         reasons[r["reason"]] = reasons.get(r["reason"], 0) + 1
     dates = sorted(r["trade_date"] for r in daily_rows)
     lines = ["# NSE backfill summary",
+             "Option data: complete NIFTY CE/PE universe; no expiry/strike truncation.",
+             "OI and volume raw values are preserved; lot-equivalent values are candidates only.",
+             "Required reports must all be present; incomplete sessions are skipped.",
              f"Sessions in daily_summary.csv: {len(daily_rows)}",
              f"Option rows: {len(option_rows)}",
              f"Date range: {dates[0] if dates else 'none'} to {dates[-1] if dates else 'none'}",

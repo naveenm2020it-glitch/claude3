@@ -1,58 +1,53 @@
-# Stage 2 Package: Verified Data Pipeline
+# Stage 2 — NSE data validation and backfill
 
-Start with `REPORT_STAGE2.md`. It explains what was checked against the real NSE files, what was wrong, and what changed.
+Stage 2 prepares a validated NIFTY EOD option dataset for later backtesting. It does not calculate trading levels, place orders, or modify the Android application.
 
-## What is inside
+## Repository contents
 
-| Path | What it is for |
-|---|---|
-| `REPORT_STAGE2.md` | Full Stage 2 report |
-| `scripts/nse_probe.py` | Updated probe. Its FOVOLT check now confirms the values the app needs |
-| `scripts/nse_backfill.py` | Historical backfill that writes compact tables for backtesting |
-| `.github/workflows/nse-live-probe.yml` | Probe workflow (unchanged from Stage 1) |
-| `.github/workflows/nse-backfill.yml` | Backfill workflow, started from the Actions tab |
-| `fixes/NseFovoltParserFix.kt` | Corrected volatility parser. Goes into the new downloader module, not the existing project |
-| `validation/` | Test scripts and their logs |
-| `samples/` | Example outputs built from the real 27 Nov 2026 files |
-| `live-results/summary.md` | Your probe summary, kept for reference |
+- `scripts/nse_probe.py` — checks availability and required content of the four NSE reports.
+- `scripts/nse_backfill.py` — downloads complete NIFTY CE/PE option rows and daily context from UDiFF reports.
+- `.github/workflows/nse-live-probe.yml` — manually triggered live report check.
+- `.github/workflows/nse-backfill.yml` — manually triggered historical download, with offline tests first.
+- `.github/workflows/stage2-validation.yml` — offline CI on the Stage 2 branch and pull requests.
+- `validation/test_stage2_contracts.py` — portable synthetic tests; no network or external files needed.
+- `fixes/NseFovoltParserFix.kt` — candidate parser change only; not integrated into the Android app.
+- `REPORT_STAGE2.md` — findings, evidence and remaining gates.
 
-## Step 1: Add the new files to your repository
+## First: run offline validation
 
-Only add or replace the files in this package. Do not change anything else in your repository.
+The Stage 2 CI workflow runs automatically on pushes to `stage/**` and pull requests. To run locally:
 
-1. Open your repository on GitHub and click **Add file** → **Upload files**.
-2. Drag in the `scripts` and `.github` folders from this package, keeping their structure.
-3. If `.github` does not upload (macOS sometimes hides it), create the files by hand: **Add file** → **Create new file**, type the full path such as `.github/workflows/nse-backfill.yml`, and paste the contents.
-4. Replace `scripts/nse_probe.py` with the new version. The backfill uses it.
-5. Click **Commit changes**.
+```bash
+python -m py_compile scripts/nse_probe.py scripts/nse_backfill.py validation/test_stage2_contracts.py
+python validation/test_stage2_contracts.py
+```
 
-## Step 2: Run a small test first
+## Run a live NSE report check
 
-1. Click the **Actions** tab, then **NSE Backfill** on the left, then **Run workflow**.
-2. Enter a short range, for example `start` = `2026-10-01` and `end` = `2026-12-01`.
-3. Leave **max_sessions** at 250.
-4. Click **Run workflow**. The run takes as long as NSE's responses take. The summary shows the result when it finishes.
-5. When it finishes, open the run. The **Summary** page shows how many sessions were processed and why any dates were skipped.
+1. Open **Actions → NSE Live Probe → Run workflow**.
+2. Enter one or more dates in `YYYY-MM-DD` format, separated by spaces; leave blank to check the last five weekdays.
+3. Inspect the summary and download the diagnostic artifact, including when validation fails.
 
-## Step 3: Run the full history
+A report is accepted only when its required content is present. A successful HTTP download alone is not a valid result.
 
-Run the workflow for these ranges, one run each, waiting for each to finish:
+## Start with a small backfill
 
-1. `2024-07-08` to `2025-06-30`
-2. `2025-07-01` to `2026-06-30`
-3. `2026-07-01` to `2026-12-01`
+1. Open **Actions → NSE Backfill → Run workflow**.
+2. Start with a short date range, for example `2026-11-27` to `2026-11-27`.
+3. Keep `max_sessions` small (for example 5) for the first live run.
+4. Review `backfill_summary.md`, `daily_summary.csv`, `option_rows.csv.gz` and `skipped.csv` in the artifact before requesting a larger range.
 
-Dates before 8 July 2024 use an older file layout that is not yet verified, so they are skipped and listed in the output, not guessed at.
+Each accepted session requires UDiFF bhavcopy, index snapshot (NIFTY 50 and India VIX), participant OI and FOVOLT. Missing or malformed required input rejects the entire session; partial/degraded sessions are not accepted.
 
-## Step 4: Send the results to me
+## Data rules and limitations
 
-1. Open each finished run and scroll to **Artifacts** at the bottom of the page.
-2. Click the artifact name to download its zip file.
-3. Attach the zip files to the chat, one per run.
+- All NIFTY CE and PE rows are retained separately. No expiry-window or strike-distance filter is applied to the raw archive.
+- Raw OI, change-in-OI and volume are preserved. Lot-equivalent values are diagnostic candidates only; their units are not confirmed by a single session.
+- Turnover is omitted until its units are verified.
+- Participant category values, the reported TOTAL row and category-minus-total differences are kept separately.
+- Legacy bhavcopy layouts are skipped until their field semantics and units are independently validated.
+- The current evidence covers one real NSE session plus offline synthetic tests. It is not a validated multi-year history and does not establish model performance.
+- GitHub-hosted workflow artifacts expire. Download and retain each accepted backfill artifact before its 90-day expiry. New workflow runs start on fresh runners and do not automatically resume from earlier artifacts.
+- Do not commit full historical downloads to the repository. Check NSE website terms and use polite request spacing.
 
-## Notes
-
-- Each run saves only compact tables, not the raw NSE files, so the downloads stay small.
-- Each run takes its own date range. If a run stops early, the summary says why, and you can run that range again.
-- NSE's website terms govern automated downloading. The workflow waits between requests and stops itself if NSE starts blocking it. Please check the terms before running it repeatedly.
-- This is research support, not financial advice.
+This is research tooling, not financial advice.

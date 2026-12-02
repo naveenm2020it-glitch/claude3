@@ -1,0 +1,34 @@
+name: NSE Live Probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      dates:
+        description: "Trading dates in YYYY-MM-DD format, separated by spaces; blank checks the last five weekdays"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run NSE report probe
+        env:
+          PROBE_DATES: ${{ inputs.dates }}
+        run: python scripts/nse_probe.py
+      - name: Upload probe diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nse-live-probe-${{ github.run_number }}
+          path: probe/
+          if-no-files-found: warn
+          retention-days: 30

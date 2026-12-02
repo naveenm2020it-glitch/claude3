@@ -106,56 +106,72 @@ def validate_bhavcopy(body):
 
 
 def validate_participant(body):
-    text = body.decode("utf-8-sig", errors="replace")
-    rows = _rows(text)
+    rows = _rows(body.decode("utf-8-sig", errors="replace"))
     hdr = next((i for i, r in enumerate(rows) if any("CLIENT TYPE" in c.upper() for c in r)), None)
     if hdr is None:
         return False, "no 'Client Type' header row"
-    types = [r[0].strip() for r in rows[hdr + 1:] if r and r[0].strip()]
-    return True, f"header row {hdr + 1}; client types={types[:6]}"
-
+    hm = {h.strip().upper(): i for i, h in enumerate(rows[hdr])}
+    required_fields = ["OPTION INDEX CALL LONG", "OPTION INDEX PUT LONG",
+                       "OPTION INDEX CALL SHORT", "OPTION INDEX PUT SHORT"]
+    missing = [f for f in required_fields if f not in hm]
+    if missing:
+        return False, f"missing participant OI columns: {missing}"
+    required_types = ["CLIENT", "DII", "FII", "PRO", "TOTAL"]
+    found = {r[0].strip().upper(): r for r in rows[hdr + 1:] if r and r[0].strip()}
+    missing_types = [t for t in required_types if t not in found]
+    if missing_types:
+        return False, f"missing participant categories/TOTAL: {missing_types}"
+    for typ in required_types:
+        for field in required_fields:
+            try:
+                value = float(found[typ][hm[field]].strip().replace(",", ""))
+                if value < 0:
+                    raise ValueError()
+            except (ValueError, IndexError):
+                return False, f"invalid participant OI value: {typ} {field}"
+    return True, "required Client/DII/FII/Pro/TOTAL rows and option-index OI fields present"
 
 def validate_index(body):
     rows = _rows(body.decode("utf-8-sig", errors="replace"))
     if not rows:
         return False, "empty file"
     hm = {h.strip().upper(): i for i, h in enumerate(rows[0])}
+    required = ["INDEX NAME", "OPEN INDEX VALUE", "HIGH INDEX VALUE", "LOW INDEX VALUE", "CLOSING INDEX VALUE"]
+    if any(k not in hm for k in required) or "INDEX DATE" not in hm:
+        return False, "required index columns missing"
     nifty = next((r for r in rows[1:] if _col(hm, r, "INDEX NAME").upper() in ("NIFTY 50", "CNX NIFTY")), None)
-    vix = any(_col(hm, r, "INDEX NAME").upper() == "INDIA VIX" for r in rows[1:])
-    if nifty is None:
-        return False, "Nifty 50 row not found"
-    return True, (f"Nifty 50 close={_col(hm, nifty, 'CLOSING INDEX VALUE')}; "
-                  f"India VIX row present={vix}")
-
+    vix = next((r for r in rows[1:] if _col(hm, r, "INDEX NAME").upper() == "INDIA VIX"), None)
+    if nifty is None or vix is None:
+        return False, "Nifty 50 or India VIX row missing"
+    try:
+        values = [float(_col(hm, nifty, k)) for k in required[1:]]
+        vix_close = float(_col(hm, vix, "CLOSING INDEX VALUE"))
+        if any(v <= 0 for v in values) or vix_close <= 0:
+            raise ValueError()
+    except ValueError:
+        return False, "NIFTY OHLC or India VIX close missing/invalid"
+    return True, f"Nifty 50 close={values[-1]}; India VIX close={vix_close}"
 
 def validate_fovolt(body):
-    """Checks the columns the app uses (daily volatility E, annualised F), matched by
-    prefix because NSE's header text includes formula notes."""
     rows = _rows(body.decode("utf-8-sig", errors="replace"))
     if len(rows) < 2:
         return False, "no data rows"
     head = [h.strip().upper() for h in rows[0]]
-
     def col(prefix):
         return next((i for i, h in enumerate(head) if h.startswith(prefix)), None)
-
-    sym = col("SYMBOL")
-    daily = col("CURRENT DAY UNDERLYING DAILY VOLATILITY")
-    ann = col("UNDERLYING ANNUALISED VOLATILITY")
-    if sym is None or daily is None:
-        return False, "volatility columns not found"
-    nifty = next((r for r in rows[1:] if len(r) > max(sym, daily) and r[sym].strip() == "NIFTY"), None)
+    sym, daily, ann = col("SYMBOL"), col("CURRENT DAY UNDERLYING DAILY VOLATILITY"), col("UNDERLYING ANNUALISED VOLATILITY")
+    if sym is None or daily is None or ann is None:
+        return False, "daily/annualised volatility columns not found"
+    nifty = next((r for r in rows[1:] if len(r) > max(sym, daily, ann) and r[sym].strip() == "NIFTY"), None)
     if nifty is None:
         return False, "NIFTY row not found"
     try:
-        value = float(nifty[daily])
+        value, annual = float(nifty[daily]), float(nifty[ann])
+        if value <= 0 or annual <= 0:
+            raise ValueError()
     except ValueError:
-        return False, "daily volatility is not a number"
-    if value <= 0:
-        return False, "daily volatility is not positive"
-    annual = nifty[ann].strip() if ann is not None and ann < len(nifty) else "n/a"
+        return False, "NIFTY daily/annualised volatility missing or invalid"
     return True, f"NIFTY daily volatility={value}; annualised={annual}"
-
 
 VALIDATORS = {"bhavcopy": validate_bhavcopy, "participant_oi": validate_participant,
               "index_close": validate_index, "fovolt": validate_fovolt}
