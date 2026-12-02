@@ -1,0 +1,50 @@
+name: NSE Backfill
+
+on:
+  workflow_dispatch:
+    inputs:
+      start_date:
+        description: "First date (YYYY-MM-DD)"
+        required: true
+        type: string
+      end_date:
+        description: "Last date (YYYY-MM-DD)"
+        required: true
+        type: string
+      max_sessions:
+        description: "Maximum accepted sessions in this run (1-250)"
+        required: true
+        default: "25"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile and run offline contract tests
+        run: |
+          python -m py_compile scripts/nse_probe.py scripts/nse_backfill.py validation/test_stage2_contracts.py
+          python validation/test_stage2_contracts.py
+      - name: Download NSE history
+        env:
+          BACKFILL_START: ${{ inputs.start_date }}
+          BACKFILL_END: ${{ inputs.end_date }}
+          BACKFILL_MAX: ${{ inputs.max_sessions }}
+          BACKFILL_OUT: backfill_out
+        run: python scripts/nse_backfill.py
+      - name: Upload backfill output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nse-backfill-${{ github.run_number }}
+          path: backfill_out/
+          if-no-files-found: warn
+          retention-days: 90
