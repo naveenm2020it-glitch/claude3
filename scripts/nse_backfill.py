@@ -318,6 +318,9 @@ def run(start, end, out_dir, max_sessions):
         day += dt.timedelta(days=1)
 
     write_outputs(out_dir, daily_rows, option_rows, skipped)
+    if not daily_rows:
+        raise SystemExit("No session was accepted. Check skipped.csv: "
+                         "a run with zero accepted sessions is not a valid backfill.")
 
 
 def write_outputs(out_dir, daily_rows, option_rows, skipped):

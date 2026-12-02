@@ -1,6 +1,11 @@
 name: NSE Backfill
 
 on:
+  push:
+    branches:
+      - stage/2-nse-backfill-validation
+    paths:
+      - ".github/triggers/run-stage2-backfill"
   workflow_dispatch:
     inputs:
       start_date:
@@ -31,15 +36,28 @@ jobs:
           python-version: "3.11"
       - name: Compile and run offline contract tests
         run: |
-          python -m py_compile scripts/nse_probe.py scripts/nse_backfill.py validation/test_stage2_contracts.py
+          python -m py_compile scripts/nse_probe.py scripts/nse_backfill.py validation/test_stage2_contracts.py tools/artifact_validator.py validation/test_backfill_guard.py
           python validation/test_stage2_contracts.py
+          python validation/test_backfill_guard.py
       - name: Download NSE history
         env:
-          BACKFILL_START: ${{ inputs.start_date }}
-          BACKFILL_END: ${{ inputs.end_date }}
-          BACKFILL_MAX: ${{ inputs.max_sessions }}
+          BACKFILL_START: ${{ github.event.inputs.start_date || '2026-01-01' }}
+          BACKFILL_END: ${{ github.event.inputs.end_date || '2026-02-28' }}
+          BACKFILL_MAX: ${{ github.event.inputs.max_sessions || '25' }}
           BACKFILL_OUT: backfill_out
         run: python scripts/nse_backfill.py
+      - name: Validate generated backfill
+        if: always()
+        env:
+          BACKFILL_START: ${{ github.event.inputs.start_date || '2026-01-01' }}
+          BACKFILL_END: ${{ github.event.inputs.end_date || '2026-02-28' }}
+        run: |
+          if [ -f backfill_out/daily_summary.csv ]; then
+            python tools/artifact_validator.py backfill_out "$BACKFILL_START" "$BACKFILL_END"
+          else
+            echo "FAIL: backfill output was not created"
+            exit 1
+          fi
       - name: Upload backfill output
         if: always()
         uses: actions/upload-artifact@v4
