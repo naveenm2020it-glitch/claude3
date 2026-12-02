@@ -1,5 +1,7 @@
-One-time controlled Stage 2 backfill trigger.
-Range: 2026-01-01 through 2026-02-28.
-Maximum accepted sessions: 25.
-Re-run after artifact-validator correction.
+Controlled Stage 2 second-batch backfill trigger.
+Range: 2026-02-09 through 2026-02-27.
+Maximum accepted sessions: 15.
+15 NSE equity/F&O trading weekdays expected; no trading holiday in this interval.
+15 January 2026 is confirmed as an NSE trading holiday and is accounted for in validator calendar.
+OI unit investigation remains separate; raw OI is authoritative and lot-equivalent candidates must not be used.
 This file is watched by the NSE Backfill workflow push trigger.
