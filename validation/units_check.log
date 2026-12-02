@@ -1,0 +1,16 @@
+NIFTY option rows: 2134; rows with trades: 1478
+lot size values in file: ['65']
+
+[1] Traded volume (TtlTradgVol)
+  consistent with units (volume >= trades x 65): 0 of 1478
+  consistent with lots  (volume >= trades):         1478 of 1478
+  multiples of 65: 13 of 1478 non-zero
+  contracts per trade: min 1.00, median 1.44, max 9.37
+
+[2] Open interest (OpnIntrst, ChngInOpnIntrst)
+  multiples of 65: 1711 of 1774 non-zero
+  non-multiple rows by expiry: {'2026-12-29': 30, '2027-12-28': 15, '2028-12-26': 9, '2027-06-29': 5, '2029-12-24': 3}
+
+[3] Turnover (TtlTrfVal) against volume x price (for information only)
+  turnover / (volume x close): median 5974.5, 10th-90th pct 855.8 to 424278.3
+  conclusion: the unit basis cannot be determined from this file, so turnover is not used

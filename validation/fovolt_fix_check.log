@@ -1,0 +1,10 @@
+Picked up JAVA_TOOL_OPTIONS: -XX:+IgnoreUnrecognizedVMOptions -XX:-UseBASE64Intrinsics
+PASS    original parser on real file returns null (confirms defect): returned null
+PASS    fixed parser finds NIFTY on real file: returned null
+PASS    daily volatility matches raw column: fixed=0.00877871 raw=0.00877871
+PASS    annualised volatility matches raw column: fixed=0.16771696 raw=0.16771696
+PASS    underlying close matches raw column: fixed=25607.2 raw=25607.2
+PASS    annualised is daily x sqrt(365) within rounding: ann=0.16771696 daily*sqrt365=0.16771701905709063
+PASS    daily volatility in plausible range (0 to 0.2): value=0.00877871
+        NIFTY on 2026-11-27: close=25607.2 dailyVol=0.00877871 annualVol=0.16771696
+PROBLEMS: 0

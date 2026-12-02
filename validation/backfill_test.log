@@ -1,0 +1,52 @@
+PASS   raw CE count matches real file (1059)
+PASS   raw PE count matches real file (1075)
+PASS   no notes when all files present
+PASS   index close is 25607.2
+PASS   VIX close is 16.55
+PASS   FOVOLT daily matches corrected parser (0.00877871)
+PASS   FOVOLT annual matches corrected parser (0.16771696)
+PASS   participant Pro option-index call-short is 1380645
+PASS   expiry window keeps expiries within 60 days
+PASS   all strikes inside the +/-6% band
+PASS   lot size 65 on every row
+PASS   turnover field is not emitted (units unverified)
+PASS   volume_lots equals raw contract count (not divided by lot size)
+PASS   volume_lots matches raw TtlTradgVol for every kept row
+PASS   oi_flag count matches independent count of non-multiple OI rows
+        kept rows with non-lot-multiple OI (flagged): 6 of 732
+PASS   25600 CE (1 Dec) OI in lots matches independent calculation
+PASS   wrong trade date is rejected
+PASS   spot mismatch between index and bhavcopy is rejected
+processed 2026-11-27: options=732 CE=1059 PE=1075 notes=[]
+# NSE backfill summary
+Sessions in daily_summary.csv: 1
+Option rows: 732
+Date range: 2026-11-27 to 2026-11-27
+Skipped dates by reason:
+- not_published: 9
+
+PASS   run: exactly one session processed
+PASS   run: option rows written match single-session processing
+PASS   run: nine other weekdays recorded as not published
+PASS   run: processed date is not also listed as skipped
+# NSE backfill summary
+Sessions in daily_summary.csv: 1
+Option rows: 732
+Date range: 2026-11-27 to 2026-11-27
+Skipped dates by reason:
+- not_published: 9
+
+PASS   resume: processed session is not duplicated
+PASS   resume: processed date's bhavcopy is not requested again
+# NSE backfill summary
+Sessions in daily_summary.csv: 0
+Option rows: 0
+Date range: none to none
+Skipped dates by reason:
+- network: 8
+- not attempted: circuit breaker (NSE blocking requests): 2
+
+PASS   breaker: exactly MAX_NETWORK_FAILS network failures recorded
+PASS   breaker: remaining dates marked not attempted
+
+RESULT: ALL PASSED

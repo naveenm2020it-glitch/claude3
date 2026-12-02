@@ -1,0 +1,36 @@
+Picked up JAVA_TOOL_OPTIONS: -XX:+IgnoreUnrecognizedVMOptions -XX:-UseBASE64Intrinsics
+OK       bhavcopy extract: chars=6460397
+OK       bhavcopy parse: records=2134
+        CE=1059 PE=1075 total=2134
+OK       bhavcopy counts match claim (2134, CE 1059, PE 1075): CE=1059 PE=1075
+        expiries (count):
+          2026-12-01: 298
+          2026-12-08: 250
+          2026-12-15: 218
+          2026-12-22: 218
+          2026-12-29: 360
+          2027-01-25: 294
+          2027-02-23: 188
+          2027-03-30: 26
+          2027-06-29: 28
+          2027-09-28: 26
+          2027-12-28: 35
+          2028-06-27: 27
+          2028-12-26: 32
+          2029-06-26: 27
+          2029-12-24: 29
+          2030-06-25: 26
+          2030-12-31: 26
+          2031-06-24: 26
+        lot sizes: [65]
+        trade dates: [2026-11-27]
+        strike range: 12000.0 .. 34500.0
+        underlyingPrice (distinct): [25607.2]
+        rows with zero OI: 360
+OK       participant OI parse: rows=5 types=[Client, DII, FII, Pro, TOTAL]
+        Pro call-short=1380645 put-short=906885
+OK       index snapshot parse: close=25607.2 vix=16.55
+OK       bhavcopy underlying equals index close: bhavcopy=25607.2 index=25607.2
+PROBLEM  FOVOLT parse (existing parser): returned null: NIFTY row present but volatility columns not matched
+
+PROBLEMS: 1

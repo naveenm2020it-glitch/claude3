@@ -1,0 +1,40 @@
+PASS    A1 ZIP with one CSV extracts
+PASS    A2 ZIP without a CSV is rejected
+PASS    A3 ZIP with empty CSV is rejected
+PASS    A4 HTML payload (not a ZIP) is rejected
+PASS    B1 UDiFF parses with BOM and keeps only NIFTY CE/PE for the trade date
+PASS    B2 strike and option side
+PASS    B3 expiry date parsed
+PASS    B4 OI converted to lots (650000 / 65)
+PASS    B5 change in OI converted to lots (130000 / 65)
+PASS    B6 HTML payload rejected by bhavcopy parser
+PASS    B7 unknown schema rejected
+PASS    B8 file with only other-date rows is rejected
+PASS    C1 legacy schema parses 2 NIFTY rows
+PASS    C2 legacy lot size is hard-coded 65
+PASS    C3 legacy underlying price is 0 (must come from index file)
+PASS    D1 participant rows parsed past title line
+PASS    D2 Pro call-short value
+PASS    E1 Nifty 50 OHLC + VIX parsed
+PASS    E2 non-NSE payload rejected
+PASS    F1 NIFTY volatility parsed (self-consistent fixture only)
+PASS    G1 yyyy-MM-dd
+PASS    G2 dd-MMM-yyyy
+PASS    G3 dd-MM-yyyy is day-first
+PASS    G4 dd/MM/yyyy
+PASS    G5 quoted date
+PASS    G6 garbage returns null
+PASS    H1 quoted comma stays one field
+PASS    I1 save then read round-trips
+PASS    I2 delete removes only temp reports
+FINDING I3 cache trusts unparseable file -> bad CSV stays cached; later runs skip re-download until the user deletes temp files
+PASS    J1 Saturday rejected
+PASS    J2 listed holiday rejected (Holi 2026-03-03)
+PASS    J3 normal Monday accepted
+PASS    J4 future date rejected
+PASS    J5 backward candidates are chronological weekdays
+FINDING J6 holiday table ends in 2026 -> 2027-01-26 (Republic Day, a weekday) is accepted as a trading day
+
+RESULT: 34 passed, 0 failed, 2 findings
+  - I3 cache trusts unparseable file -> bad CSV stays cached; later runs skip re-download until the user deletes temp files
+  - J6 holiday table ends in 2026 -> 2027-01-26 (Republic Day, a weekday) is accepted as a trading day
