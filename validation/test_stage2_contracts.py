@@ -9,6 +9,7 @@ import zipfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import nse_backfill as bf
+import nse_probe as probe
 
 DAY = dt.date(2026, 11, 27)
 
@@ -84,6 +85,12 @@ def test_all():
     assert part["total_option_index_call_long"] == 400
     assert part["option_index_call_long_sum_minus_total"] == 0
     assert bf.parse_fovolt(make_fovolt()) == (0.008, 0.16)
+    assert probe.validate_bhavcopy(make_bhav())[0]
+    assert probe.validate_index(make_index().encode())[0]
+    assert probe.validate_participant(make_participant().encode())[0]
+    assert probe.validate_fovolt(make_fovolt().encode())[0]
+    assert not probe.validate_fovolt(csv_text([["Symbol", "Current Day Underlying Daily Volatility = formula"], ["NIFTY", "0.008"]]).encode())[0]
+    assert not probe.validate_participant(csv_text([["Client Type"] + bf.PARTICIPANT_FIELDS, ["Client"] + ["1"] * 4]).encode())[0]
     bf.process_session(DAY, make_bhav(), make_index(), make_participant(), make_fovolt())
     for missing_part, missing_volt in [(None, make_fovolt()), (make_participant(), None)]:
         try:
