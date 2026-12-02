@@ -17,7 +17,7 @@ DAILY_REQUIRED = ["trade_date", "idx_open", "idx_high", "idx_low", "idx_close", 
 PARTICIPANT_FIELDS = ["option_index_call_long", "option_index_put_long",
                       "option_index_call_short", "option_index_put_short"]
 PARTICIPANT_TYPES = ["client", "dii", "fii", "pro", "total"]
-HOLIDAYS_2026 = {dt.date(*x) for x in [(2026,1,26),(2026,3,3),(2026,3,26),(2026,3,31),
+HOLIDAYS_2026 = {dt.date(*x) for x in [(2026,1,15),(2026,1,26),(2026,3,3),(2026,3,26),(2026,3,31),
     (2026,4,3),(2026,4,14),(2026,5,1),(2026,5,28),(2026,6,26),(2026,9,14),
     (2026,10,2),(2026,10,20),(2026,11,10),(2026,11,24),(2026,12,25)]}
 fails, warns = [], []
