@@ -5,3 +5,5 @@ Maximum accepted sessions: 15.
 15 January 2026 is confirmed as an NSE trading holiday and is accounted for in validator calendar.
 OI unit investigation remains separate; raw OI is authoritative and lot-equivalent candidates must not be used.
 This file is watched by the NSE Backfill workflow push trigger.
+
+Retry trigger after aligning validator range to February 9-27.
