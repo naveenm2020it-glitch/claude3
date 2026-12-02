@@ -19,7 +19,7 @@ on:
       max_sessions:
         description: "Maximum accepted sessions in this run (1-250)"
         required: true
-        default: "25"
+        default: "15"
         type: string
 
 permissions:
@@ -41,9 +41,9 @@ jobs:
           python validation/test_backfill_guard.py
       - name: Download NSE history
         env:
-          BACKFILL_START: ${{ github.event.inputs.start_date || '2026-01-01' }}
-          BACKFILL_END: ${{ github.event.inputs.end_date || '2026-02-28' }}
-          BACKFILL_MAX: ${{ github.event.inputs.max_sessions || '25' }}
+          BACKFILL_START: ${{ github.event.inputs.start_date || '2026-02-09' }}
+          BACKFILL_END: ${{ github.event.inputs.end_date || '2026-02-27' }}
+          BACKFILL_MAX: ${{ github.event.inputs.max_sessions || '15' }}
           BACKFILL_OUT: backfill_out
         run: python scripts/nse_backfill.py
       - name: Validate generated backfill
